@@ -1,91 +1,62 @@
 # mcp-industrial-browser
 
-An MCP (Model Context Protocol) server for industrial web intelligence. It uses TypeScript and Playwright to help AI agents browse, scrape, and extract structured diagnostic data from technical documentation and sensor repositories for predictive maintenance workflows.
+**An MCP server that lets AI agents read industrial documentation and turn it into
+maintenance intelligence.** It browses technical manuals, datasheets and sensor
+pages with Playwright, then returns structured diagnostics: fault signals,
+severities, sensor readings, recommended actions and fleet-level risk rankings.
 
-## Features
+[![CI](https://github.com/JamieWamz/mcp-industrial-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/JamieWamz/mcp-industrial-browser/actions/workflows/ci.yml)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
+![Playwright](https://img.shields.io/badge/Playwright-Chromium-2EAD33)
+![MCP](https://img.shields.io/badge/MCP-stdio%20%7C%20Streamable%20HTTP-8A2BE2)
+![License](https://img.shields.io/badge/license-MIT-green)
 
-- `browse_page`: opens a technical page and returns a compact text snapshot with links and tables.
-- `extract_diagnostics`: returns maintenance signals, severity totals, numeric sensor readings, recommended actions, and evidence from prose and tables.
-- `compare_diagnostics`: compares baseline and current pages for new/resolved signals, severity changes, measurement deltas, revised actions, and heading changes.
-- `list_page_links`: extracts and deduplicates HTTP(S) crawl targets from manuals, datasheets, repositories, and vendor documentation.
-- `crawl_pages`: follows a bounded number of links across multi-page manuals, with depth, same-origin, and regular-expression filters.
-- `inspect_fleet`: inspects up to 20 named assets concurrently, ranks maintenance risk, tolerates individual failures, and aggregates fleet-wide signals, actions, and measurement ranges.
+---
 
-Browser snapshots include the final URL after redirects, HTTP status, page description, heading structure, visible text, links, and tables. Heavy image, media, and font requests are skipped by default to keep text extraction fast.
+## Why
 
-## Install
+Maintenance knowledge for pumps, compressors and conveyors is scattered across vendor
+manuals, datasheets and monitoring dashboards. An LLM can't act on that unless
+something fetches the pages, survives redirects and JavaScript, and pulls out the
+numbers. This server does that work and hands the agent clean, structured data.
 
-```bash
-npm install
-npx playwright install chromium
-npm run build
-```
+## Tools
 
-## Run locally with stdio
+| Tool | What it returns |
+| --- | --- |
+| `browse_page` | Compact page snapshot: final URL, HTTP status, headings, visible text, links, tables |
+| `extract_diagnostics` | Maintenance signals with severity totals, numeric sensor readings, recommended actions and supporting evidence from prose and tables |
+| `compare_diagnostics` | Baseline vs. current diff: new/resolved signals, severity changes, measurement deltas, revised actions |
+| `list_page_links` | Deduplicated HTTP(S) crawl targets from manuals and vendor docs |
+| `crawl_pages` | Bounded multi-page crawl with depth, same-origin and regex filters |
+| `inspect_fleet` | Inspects up to 20 assets concurrently, ranks maintenance risk, tolerates individual failures, aggregates fleet-wide signals |
 
-```bash
-npm start
-```
+Fleet risk scoring is an explainable heuristic, not a safety certification: each
+unique informational, warning and critical signal adds 2, 12 and 30 points (capped
+at 100), and any critical signal makes the asset critical.
 
-For development:
+## Engineering highlights
 
-```bash
-npm run dev
-```
+- **Two transports.** stdio for local MCP clients, and stateless Streamable HTTP
+  (`/mcp`) for remote deployment, with `/health` and a discovery page at `/`.
+- **Secure by default.** Bearer-token auth is mandatory in production. The docs
+  cover egress controls against SSRF to private services and cloud metadata.
+- **Fast and isolated.** A fresh browser context per request. Images, media and
+  fonts are blocked to speed up text extraction.
+- **Deployable anywhere.** The Docker image bundles Chromium and its system
+  dependencies, so it runs on Render, Railway, Fly.io, Cloud Run or a VPS.
+- **Tested.** Suites cover extraction, browser snapshots, bounded crawling,
+  redirects, fleet inspection and the HTTP auth boundary.
 
-This mode is intended for an MCP client running on the same machine.
-
-## Run as a remote MCP server
-
-The hosted server uses stateless Streamable HTTP at `/mcp`, exposes a health check at `/health`, and publishes service/tool discovery metadata at `/`.
-
-```bash
-npm run build
-MCP_AUTH_TOKEN="replace-with-a-long-random-secret" npm run start:http
-```
-
-The server listens on `0.0.0.0` and uses the hosting provider's `PORT` environment variable (default: `3000`). Test it locally with:
-
-```bash
-curl http://localhost:3000/health
-```
-
-Open `http://localhost:3000/` in a browser to confirm the running version, authentication mode, endpoint, and available tools.
-
-Do not expose the service without authentication. `MCP_AUTH_TOKEN` is mandatory when `NODE_ENV=production`.
-
-The server can fetch arbitrary HTTP(S) URLs. Give bearer tokens only to trusted clients and, for an internet-facing deployment, use your host's network-egress controls to block private services and cloud metadata endpoints.
-
-## Deploy with Docker
-
-The included `Dockerfile` contains Chromium and all of its system dependencies. This is the recommended way to deploy the project to any container host, such as Render, Railway, Fly.io, Google Cloud Run, or an ordinary VPS.
-
-1. Push this repository to GitHub.
-2. Create a new web service from the repository and select Docker as its runtime.
-3. Set `MCP_AUTH_TOKEN` to a long random secret in the provider's environment settings.
-4. Configure the health-check path as `/health`.
-5. Deploy. The public MCP endpoint will be `https://your-domain.example/mcp`.
-
-To validate the image locally:
+## Quick start
 
 ```bash
-docker build -t mcp-industrial-browser .
-docker run --rm -p 3000:3000 \
-  -e MCP_AUTH_TOKEN="replace-with-a-long-random-secret" \
-  mcp-industrial-browser
+git clone https://github.com/JamieWamz/mcp-industrial-browser.git
+cd mcp-industrial-browser
+npm install && npx playwright install chromium && npm run build
 ```
 
-Send the bearer token in the `Authorization` header when connecting a remote MCP client:
-
-```text
-Authorization: Bearer replace-with-a-long-random-secret
-```
-
-Exact remote-server configuration differs by MCP client. Use the deployed `/mcp` URL as a Streamable HTTP server URL and add the header above. Keep using the stdio configuration below for local clients.
-
-## MCP Client Configuration
-
-After building, register the server with an MCP client using stdio:
+Register it with a local MCP client (Claude Desktop, Cursor, etc.):
 
 ```json
 {
@@ -98,80 +69,59 @@ After building, register the server with an MCP client using stdio:
 }
 ```
 
-## Example Tool Inputs
+### Run as a remote server
 
-```json
-{
-  "url": "https://example.com/industrial-manual",
-  "waitUntil": "domcontentloaded",
-  "timeoutMs": 30000,
-  "maxCharacters": 12000,
-  "waitForSelector": "main"
-}
+```bash
+MCP_AUTH_TOKEN="a-long-random-secret" npm run start:http   # PORT defaults to 3000
+curl http://localhost:3000/health
 ```
 
-To crawl a manual section:
+Connect remote clients to `https://your-host/mcp` with
+`Authorization: Bearer <token>`. With Docker:
 
-```json
-{
-  "startUrl": "https://example.com/manual/",
-  "maxPages": 8,
-  "maxDepth": 2,
-  "sameOrigin": true,
-  "linkPattern": "maintenance|troubleshooting|alarm"
-}
+```bash
+docker build -t mcp-industrial-browser .
+docker run --rm -p 3000:3000 -e MCP_AUTH_TOKEN="a-long-random-secret" mcp-industrial-browser
 ```
 
-To compare a current diagnostic page with a known baseline:
+Only give tokens to trusted clients. The server fetches arbitrary URLs, so
+block private networks and metadata endpoints at the network level when it is
+internet-facing.
 
-```json
-{
-  "baselineUrl": "https://example.com/pump-7/baseline",
-  "currentUrl": "https://example.com/pump-7/current",
-  "timeoutMs": 30000
-}
-```
+## Example inputs
 
-To inspect and rank a fleet:
+```jsonc
+// crawl_pages: follow the troubleshooting section of a manual
+{ "startUrl": "https://example.com/manual/", "maxPages": 8, "maxDepth": 2,
+  "sameOrigin": true, "linkPattern": "maintenance|troubleshooting|alarm" }
 
-```json
-{
-  "assets": [
+// compare_diagnostics: what changed on pump 7?
+{ "baselineUrl": "https://example.com/pump-7/baseline",
+  "currentUrl":  "https://example.com/pump-7/current" }
+
+// inspect_fleet: rank three assets by risk
+{ "assets": [
     { "name": "Pump A", "url": "https://example.com/assets/pump-a" },
     { "name": "Pump B", "url": "https://example.com/assets/pump-b" },
-    { "name": "Compressor 3", "url": "https://example.com/assets/compressor-3" }
-  ],
-  "concurrency": 3,
-  "maxCharacters": 30000
-}
+    { "name": "Compressor 3", "url": "https://example.com/assets/compressor-3" } ],
+  "concurrency": 3 }
 ```
-
-Fleet risk scores are explainable heuristics, not safety certifications. Each unique informational, warning, and critical signal contributes 2, 12, and 30 points respectively, capped at 100. Health score is `100 - risk score`; any critical signal produces a critical risk level. Validate maintenance decisions against manufacturer guidance and qualified personnel.
 
 ## Development
 
 ```bash
-npm run check
-npm test
-npm run build
-```
-
-Or run all verification steps together with `npm run verify`.
-
-The test suite covers diagnostic extraction, browser snapshots, bounded crawling, redirects, and the HTTP health/authentication boundary. Install Chromium before running it locally:
-
-```bash
-npx playwright install chromium
-```
-
-To develop the HTTP transport:
-
-```bash
+npm run verify                          # typecheck + tests + build
+npm run dev                             # stdio, live reload
 MCP_AUTH_TOKEN=dev-secret npm run dev:http
 ```
 
-The server launches Chromium in headless mode, opens a fresh browser context per request, normalizes page text, extracts links and tables, and returns MCP text content that downstream agents can summarize or transform into maintenance workflows.
+## Author
+
+Built by **Mundia Wamuyuwa**, a software engineer in Kitwe, Zambia, focused on
+AI agent tooling and industrial automation. Available for custom MCP servers,
+browser automation and data-extraction pipelines.
+Contact: [wamuyuwamundia@gmail.com](mailto:wamuyuwamundia@gmail.com)
 
 ## License
 
-MIT
+MIT. Copyright 2026 Mundia Wamuyuwa.

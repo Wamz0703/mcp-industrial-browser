@@ -2,7 +2,7 @@
   "name": "mcp-industrial-browser",
   "version": "0.3.0",
   "description": "MCP server for industrial web intelligence using TypeScript and Playwright.",
-  "author": "Wamz Wamu <wamuyuwamundia@gmail.com>",
+  "author": "Mundia Wamuyuwa <wamuyuwamundia@gmail.com>",
   "type": "module",
   "bin": {
     "mcp-industrial-browser": "dist/index.js"
